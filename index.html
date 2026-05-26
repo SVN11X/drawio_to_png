@@ -74,6 +74,13 @@
   .log-line-ok { color:var(--ok); } .log-line-err { color:var(--error); } .log-line-warn { color:var(--warn); } .log-line-info { color:var(--text-dim); }
   footer { margin-top:auto; font-family:var(--mono); font-size:10px; color:var(--text-muted); padding-top:14px; border-top:1px solid var(--border); display:flex; justify-content:space-between; }
 
+
+  /* ── Opciones de conversión ── */
+  .options-box { border:1px solid var(--border); border-radius:6px; background:var(--surface); padding:10px 14px; display:flex; flex-direction:column; gap:5px; }
+  .check-option { display:flex; align-items:center; gap:9px; font-family:var(--mono); font-size:11px; color:var(--text); cursor:pointer; user-select:none; }
+  .check-option input { width:14px; height:14px; accent-color:var(--accent); cursor:pointer; }
+  .option-help { font-size:11px; color:var(--text-dim); line-height:1.5; padding-left:23px; }
+
   /* ── Sección de privacidad ── */
   .privacy-box { border:1px solid var(--border); border-radius:6px; overflow:hidden; }
   .privacy-toggle {
@@ -115,10 +122,10 @@
 </header>
 
 <div class="drop-zone" id="dropZone">
-  <input type="file" id="fileInput" accept=".drawio,.xml" multiple>
+  <input type="file" id="fileInput" accept=".drawio,.xml,.zip" multiple>
   <span class="drop-icon">⬡</span>
-  <div class="drop-title">Arrastra archivos .drawio aquí</div>
-  <div class="drop-sub">o haz click para seleccionar — múltiples archivos soportados</div>
+  <div class="drop-title">Arrastra archivos .drawio, .xml o .zip aquí</div>
+  <div class="drop-sub">o haz click para seleccionar — ZIP con subcarpetas soportado</div>
 </div>
 
 <div class="file-list" id="fileList">
@@ -140,6 +147,14 @@
       <span class="bg-swatch swatch-transparent"></span>Transparente
     </button>
   </div>
+</div>
+
+<div class="options-box">
+  <label class="check-option">
+    <input type="checkbox" id="deleteOriginals" checked>
+    Eliminar archivos .drawio/.xml originales en el ZIP final
+  </label>
+  <div class="option-help">Por defecto se reemplazan por PNG. Si desmarcas esta opción, el ZIP final conserva los originales y agrega los PNG convertidos.</div>
 </div>
 
 <div class="actions" id="actions" style="display:none">
@@ -169,7 +184,7 @@
       </div>
       <div class="privacy-card">
         <div class="privacy-card-title warn">⚠ Lo que SÍ ocurre</div>
-        <p>El XML de tu diagrama viaja a <strong>embed.diagrams.net</strong> para ser renderizado. Es el servidor oficial de draw.io — no un servicio de terceros desconocido.</p>
+        <p>El XML de cada diagrama viaja a <strong>embed.diagrams.net</strong> para ser renderizado. Los ZIP se leen en tu navegador y se reconstruyen localmente, manteniendo su estructura de carpetas.</p>
       </div>
     </div>
 
@@ -184,12 +199,12 @@
           <td class="tag-warn">⚠ Se envía para render</td>
         </tr>
         <tr>
-          <td>Nombre del archivo</td>
+          <td>Estructura del ZIP / nombres de archivos</td>
           <td>Solo tu navegador</td>
           <td class="tag-ok">✓ Local</td>
         </tr>
         <tr>
-          <td>PNG resultante</td>
+          <td>PNG resultante y ZIP final</td>
           <td>Solo tu navegador</td>
           <td class="tag-ok">✓ Local</td>
         </tr>
@@ -225,9 +240,9 @@ actionsEl=document.getElementById('actions'),btnConvert=document.getElementById(
 btnClear=document.getElementById('btnClear'),btnDownload=document.getElementById('btnDownload'),
 progressInfo=document.getElementById('progressInfo'),logBox=document.getElementById('logBox'),
 logContent=document.getElementById('logContent'),logDot=document.getElementById('logDot'),
-footerCount=document.getElementById('footerCount');
+footerCount=document.getElementById('footerCount'),deleteOriginals=document.getElementById('deleteOriginals');
 
-let files=[], results=[];
+let files=[], resultBlob=null, resultName='';
 
 // ── Selector de fondo ──────────────────────────────────────────────────────
 let selectedBg = 'white';
@@ -248,15 +263,51 @@ function log(msg,type='info'){
   l.textContent=`[${t}] ${msg}`; logContent.appendChild(l); logContent.scrollTop=logContent.scrollHeight;
 }
 
+function isDiagramPath(name){ return /\.(drawio|xml)$/i.test(name); }
+function isZipPath(name){ return /\.zip$/i.test(name); }
+function toPngPath(name){ return name.replace(/\.(drawio|xml)$/i,'.png'); }
+function dataUrlToBase64(dataUrl){ return dataUrl.split(',')[1] || ''; }
+function formatSize(bytes){ return bytes<1024?`${bytes} B`:bytes<1048576?`${(bytes/1024).toFixed(1)} KB`:`${(bytes/1048576).toFixed(1)} MB`; }
+function escapeHtml(value){
+  return String(value).replace(/[&<>\"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;',"'":'&#39;'}[ch]));
+}
+
+function normalizeZipPath(path){
+  const parts=String(path || '').replace(/\\/g,'/').split('/').filter(p=>p && p!=='.' && p!=='..');
+  return parts.join('/');
+}
+
+function uniqueZipPath(path, usedPaths){
+  const clean=normalizeZipPath(path);
+  if(!clean) return '';
+  if(!usedPaths.has(clean)){ usedPaths.add(clean); return clean; }
+
+  const slash=clean.lastIndexOf('/');
+  const dir=slash>=0 ? clean.slice(0,slash+1) : '';
+  const file=slash>=0 ? clean.slice(slash+1) : clean;
+  const dot=file.lastIndexOf('.');
+  const base=dot>0 ? file.slice(0,dot) : file;
+  const ext=dot>0 ? file.slice(dot) : '';
+
+  let n=2, candidate;
+  do { candidate=`${dir}${base}_${n}${ext}`; n++; } while(usedPaths.has(candidate));
+  usedPaths.add(candidate);
+  return candidate;
+}
+
 dropZone.addEventListener('dragover',e=>{e.preventDefault();dropZone.classList.add('drag-over');});
 dropZone.addEventListener('dragleave',()=>dropZone.classList.remove('drag-over'));
 dropZone.addEventListener('drop',e=>{e.preventDefault();dropZone.classList.remove('drag-over');addFiles([...e.dataTransfer.files]);});
 fileInput.addEventListener('change',()=>{addFiles([...fileInput.files]);fileInput.value='';});
 
 function addFiles(newFiles){
-  const valid=newFiles.filter(f=>f.name.endsWith('.drawio')||f.name.endsWith('.xml'));
-  if(!valid.length)return;
-  valid.forEach(f=>{if(!files.find(x=>x.name===f.name))files.push({file:f,name:f.name,status:'pending'});});
+  const valid=newFiles.filter(f=>isDiagramPath(f.name)||isZipPath(f.name));
+  if(!valid.length){ logBox.classList.add('visible'); log('No se encontraron archivos .drawio, .xml o .zip válidos.', 'warn'); return; }
+  valid.forEach(f=>{
+    const key=`${f.name}-${f.size}-${f.lastModified}`;
+    if(!files.find(x=>x.key===key))files.push({file:f,name:f.name,key,status:'pending'});
+  });
+  resultBlob=null; resultName=''; btnDownload.disabled=true;
   renderFileList(); fileListEl.classList.add('visible'); actionsEl.style.display='flex'; updateFooter();
 }
 
@@ -264,14 +315,15 @@ function renderFileList(){
   fileItemsEl.innerHTML='';
   files.forEach((f,i)=>{
     const row=document.createElement('div'); row.className='file-item'; row.id=`fr-${i}`;
-    const sz=f.file.size<1024?`${f.file.size} B`:f.file.size<1048576?`${(f.file.size/1024).toFixed(1)} KB`:`${(f.file.size/1048576).toFixed(1)} MB`;
-    const lbl={pending:'—',running:'⟳ procesando',done:'✓ listo',error:'✗ error'}[f.status];
-    const cls={pending:'status-pending',running:'status-running',done:'status-done',error:'status-error'}[f.status];
-    row.innerHTML=`<div class="file-name" title="${f.name}">${f.name}</div><div class="file-size">${sz}</div><div class="file-status ${cls}">${lbl}</div><button class="file-remove" data-i="${i}" ${f.status==='running'?'disabled':''}>✕</button>`;
+    const sz=formatSize(f.file.size);
+    const lbl={pending:'—',running:'⟳ procesando',done:'✓ listo',warning:'⚠ parcial',error:'✗ error'}[f.status];
+    const cls={pending:'status-pending',running:'status-running',done:'status-done',warning:'status-running',error:'status-error'}[f.status];
+    const safeName=escapeHtml(f.name);
+    row.innerHTML=`<div class="file-name" title="${safeName}">${safeName}</div><div class="file-size">${sz}</div><div class="file-status ${cls}">${lbl}</div><button class="file-remove" data-i="${i}" ${f.status==='running'?'disabled':''}>✕</button>`;
     fileItemsEl.appendChild(row);
   });
   fileItemsEl.querySelectorAll('.file-remove').forEach(btn=>btn.addEventListener('click',()=>{
-    files.splice(parseInt(btn.dataset.i),1); renderFileList();
+    files.splice(parseInt(btn.dataset.i),1); resultBlob=null; resultName=''; btnDownload.disabled=true; renderFileList();
     if(!files.length){fileListEl.classList.remove('visible');actionsEl.style.display='none';} updateFooter();
   }));
 }
@@ -279,13 +331,14 @@ function renderFileList(){
 function setStatus(i,s){
   files[i].status=s; const row=document.getElementById(`fr-${i}`); if(!row)return;
   const se=row.querySelector('.file-status'),rb=row.querySelector('.file-remove');
-  se.textContent={pending:'—',running:'⟳ procesando',done:'✓ listo',error:'✗ error'}[s];
-  se.className=`file-status ${{pending:'status-pending',running:'status-running',done:'status-done',error:'status-error'}[s]}`;
+  se.textContent={pending:'—',running:'⟳ procesando',done:'✓ listo',warning:'⚠ parcial',error:'✗ error'}[s];
+  se.className=`file-status ${{pending:'status-pending',running:'status-running',done:'status-done',warning:'status-running',error:'status-error'}[s]}`;
   if(rb)rb.disabled=s==='running';
 }
 function updateFooter(){footerCount.textContent=files.length?`${files.length} archivo${files.length>1?'s':''}`:''}
 
 function readText(file){return new Promise((r,j)=>{const fr=new FileReader();fr.onload=e=>r(e.target.result);fr.onerror=j;fr.readAsText(file,'utf-8');})}
+function readBytes(file){return new Promise((r,j)=>{const fr=new FileReader();fr.onload=e=>r(e.target.result);fr.onerror=j;fr.readAsArrayBuffer(file);})}
 
 // ── Export via iframe postMessage (sin CORS) ───────────────────────────────
 function drawioToPng(xml, bgColor) {
@@ -337,54 +390,160 @@ function drawioToPng(xml, bgColor) {
 }
 // ──────────────────────────────────────────────────────────────────────────
 
+async function convertDiagramTextToZip(xml, outputPath, outZip, usedPaths, bgColor){
+  const dataUrl=await drawioToPng(xml,bgColor);
+  const b64=dataUrlToBase64(dataUrl);
+  outZip.file(uniqueZipPath(outputPath, usedPaths), b64, {base64:true});
+  return ((b64.length*3)/4/1024).toFixed(1);
+}
+
+async function processDirectDiagram(item, outZip, usedPaths, bgColor, removeOriginals){
+  const pngPath=toPngPath(item.name);
+  let copied=0;
+
+  try{
+    const xml=await readText(item.file);
+    const approxKb=await convertDiagramTextToZip(xml, pngPath, outZip, usedPaths, bgColor);
+
+    if(!removeOriginals){
+      const bytes=await readBytes(item.file);
+      outZip.file(uniqueZipPath(item.name, usedPaths), bytes);
+      copied=1;
+    }
+
+    log(`  ✓ PNG ok: ${pngPath} (~${approxKb} KB)`, 'ok');
+    return {converted:1,copied,failed:0};
+  }catch(err){
+    log(`  ✗ ${item.name}: ${err.message}`, 'err');
+    try{
+      const bytes=await readBytes(item.file);
+      outZip.file(uniqueZipPath(item.name, usedPaths), bytes);
+      log('    ⚠ Se conservó el original para evitar pérdida de información.', 'warn');
+      return {converted:0,copied:1,failed:1};
+    }catch(copyErr){
+      log(`    ✗ No se pudo conservar el original: ${copyErr.message}`, 'err');
+      return {converted:0,copied:0,failed:1};
+    }
+  }
+}
+
+async function processZipFile(item, outZip, usedPaths, bgColor, removeOriginals){
+  const inputZip=await JSZip.loadAsync(item.file);
+  const entries=Object.values(inputZip.files);
+  let converted=0,copied=0,failed=0,dirs=0;
+
+  if(!entries.length) log('  ⚠ ZIP vacío', 'warn');
+
+  for(let e=0; e<entries.length; e++){
+    const entry=entries[e];
+    const cleanPath=normalizeZipPath(entry.name);
+    if(!cleanPath) continue;
+
+    progressInfo.textContent=`ZIP ${e+1} / ${entries.length}`;
+
+    if(entry.dir){
+      outZip.folder(cleanPath);
+      dirs++;
+      continue;
+    }
+
+    if(isDiagramPath(cleanPath)){
+      const pngPath=toPngPath(cleanPath);
+      try{
+        const xml=await entry.async('text');
+        const approxKb=await convertDiagramTextToZip(xml, pngPath, outZip, usedPaths, bgColor);
+        converted++;
+        log(`  ✓ ${cleanPath} → ${pngPath} (~${approxKb} KB)`, 'ok');
+
+        if(!removeOriginals){
+          const bytes=await entry.async('uint8array');
+          outZip.file(uniqueZipPath(cleanPath, usedPaths), bytes);
+          copied++;
+        }
+      }catch(err){
+        failed++;
+        log(`  ✗ ${cleanPath}: ${err.message}`, 'err');
+        try{
+          const bytes=await entry.async('uint8array');
+          outZip.file(uniqueZipPath(cleanPath, usedPaths), bytes);
+          copied++;
+          log('    ⚠ Se conservó el original para evitar pérdida de información.', 'warn');
+        }catch(copyErr){
+          log(`    ✗ No se pudo conservar el original: ${copyErr.message}`, 'err');
+        }
+      }
+    }else{
+      const bytes=await entry.async('uint8array');
+      outZip.file(uniqueZipPath(cleanPath, usedPaths), bytes);
+      copied++;
+    }
+  }
+
+  log(`  ZIP procesado: ${converted} convertido(s), ${copied} copiado(s), ${dirs} carpeta(s), ${failed} error(es).`, failed?'warn':'info');
+  return {converted,copied,failed};
+}
+
 btnConvert.addEventListener('click', async () => {
   if (!files.length) return;
-  results=[]; btnDownload.disabled=true; btnConvert.disabled=true; btnClear.disabled=true;
+  resultBlob=null; resultName=''; btnDownload.disabled=true; btnConvert.disabled=true; btnClear.disabled=true; deleteOriginals.disabled=true;
   logBox.classList.add('visible'); logDot.classList.remove('stopped'); logContent.innerHTML='';
 
   const bgColor = BG_MAP[selectedBg];
   const bgLabel = { white:'blanco', dark:'oscuro', transparent:'transparente' }[selectedBg];
-  log(`Iniciando conversión... (fondo: ${bgLabel})`, 'info');
+  const removeOriginals = deleteOriginals.checked;
+  const outZip = new JSZip();
+  const usedPaths = new Set();
+  let totalConverted=0, totalCopied=0, totalFailed=0;
+
+  log(`Iniciando conversión... (fondo: ${bgLabel}; originales: ${removeOriginals?'eliminar':'mantener'})`, 'info');
   files.forEach((_,i) => setStatus(i,'pending'));
-  let ok=0, fail=0;
 
   for (let i=0; i<files.length; i++) {
-    const f=files[i];
-    log(`→ ${f.name}`, 'info'); setStatus(i,'running'); progressInfo.textContent=`${i+1} / ${files.length}`;
+    const item=files[i];
+    log(`→ ${item.name}`, 'info'); setStatus(i,'running'); progressInfo.textContent=`${i+1} / ${files.length}`;
+
     try {
-      const xml = await readText(f.file);
-      const dataUrl = await drawioToPng(xml, bgColor);
-      const b64 = dataUrl.split(',')[1] || '';
-      const approxKb = ((b64.length*3)/4/1024).toFixed(1);
-      setStatus(i,'done');
-      results.push({ name: f.name.replace(/\.(drawio|xml)$/i,'.png'), dataUrl });
-      log(`  ✓ PNG ok (~${approxKb} KB)`, 'ok'); ok++;
+      const summary=isZipPath(item.name)
+        ? await processZipFile(item, outZip, usedPaths, bgColor, removeOriginals)
+        : await processDirectDiagram(item, outZip, usedPaths, bgColor, removeOriginals);
+
+      totalConverted += summary.converted;
+      totalCopied += summary.copied;
+      totalFailed += summary.failed;
+      setStatus(i, summary.failed ? 'warning' : 'done');
     } catch(err) {
-      setStatus(i,'error'); log(`  ✗ ${err.message}`, 'err'); fail++;
+      setStatus(i,'error'); totalFailed++; log(`  ✗ ${err.message}`, 'err');
     }
   }
 
-  logDot.classList.add('stopped'); btnConvert.disabled=false; btnClear.disabled=false; progressInfo.textContent='';
-  log(`─── ${ok} ok, ${fail} error ───`, ok>0?'ok':'err');
-  if (results.length) btnDownload.disabled=false;
+  logDot.classList.add('stopped'); btnConvert.disabled=false; btnClear.disabled=false; deleteOriginals.disabled=false; progressInfo.textContent='';
+
+  if(totalConverted || totalCopied){
+    btnDownload.disabled=true; btnDownload.textContent='⟳ Preparando ZIP...';
+    resultBlob=await outZip.generateAsync({type:'blob'});
+    resultName=`diagramas_png_${Date.now()}.zip`;
+    btnDownload.disabled=false; btnDownload.textContent='⬇ Descargar ZIP';
+    log(`─── ${totalConverted} convertido(s), ${totalCopied} copiado(s), ${totalFailed} error(es) ───`, totalFailed?'warn':'ok');
+  }else{
+    btnDownload.disabled=true; btnDownload.textContent='⬇ Descargar ZIP';
+    log(`─── No se generó salida útil. ${totalFailed} error(es) ───`, 'err');
+  }
 });
 
 btnDownload.addEventListener('click', async () => {
-  if (!results.length) return;
+  if (!resultBlob) return;
   btnDownload.disabled=true; btnDownload.textContent='⟳ ZIP...';
-  const zip=new JSZip();
-  for (const r of results) zip.file(r.name, r.dataUrl.split(',')[1], {base64:true});
-  const blob=await zip.generateAsync({type:'blob'});
-  const a=document.createElement('a'); a.href=URL.createObjectURL(blob);
-  a.download=`diagramas_png_${Date.now()}.zip`; a.click();
+  const a=document.createElement('a'); a.href=URL.createObjectURL(resultBlob);
+  a.download=resultName || `diagramas_png_${Date.now()}.zip`; a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href), 1000);
   btnDownload.disabled=false; btnDownload.textContent='⬇ Descargar ZIP';
 });
 
 btnClear.addEventListener('click', () => {
   if (btnClear.disabled) return;
-  files=[]; results=[]; fileItemsEl.innerHTML=''; fileListEl.classList.remove('visible');
+  files=[]; resultBlob=null; resultName=''; fileItemsEl.innerHTML=''; fileListEl.classList.remove('visible');
   actionsEl.style.display='none'; logBox.classList.remove('visible'); logContent.innerHTML='';
-  btnDownload.disabled=true; progressInfo.textContent=''; updateFooter();
+  btnDownload.disabled=true; btnDownload.textContent='⬇ Descargar ZIP'; progressInfo.textContent=''; updateFooter();
 });
 
 // ── Toggle privacidad ──────────────────────────────────────────────────────
