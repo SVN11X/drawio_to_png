@@ -1,62 +1,68 @@
-# .drawio → PNG Converter
+[Read this page in English](README.en.md)
 
-[![Ver en GitHub Pages](https://img.shields.io/badge/Demo-Live_Site-00e5a0?style=for-the-badge&logo=github)](https://svn11x.github.io/drawio_to_png/)
+# Convertidor de .drawio a PNG
 
-Una herramienta web minimalista y de alto rendimiento para convertir archivos de **diagrams.net** (`.drawio` o `.xml`) a imágenes **PNG** de alta resolución. También admite archivos **`.zip`** con carpetas y subcarpetas, conservando la estructura original en el ZIP de salida. 
+Una página web que convierte tus diagramas en imágenes, varios a la vez.
 
-A diferencia de otros convertidores, esta herramienta utiliza el **motor de renderizado oficial de draw.io** a través de su API de comunicación entre ventanas (`postMessage`), garantizando que el resultado sea 100% idéntico al que obtendrías en la aplicación de escritorio o web oficial.
+**[Abrir la página](https://svn11x.github.io/drawio_to_png/)**
 
-## ✨ Características
+![La página con el área para arrastrar archivos, el color de fondo y la opción sobre los originales.](docs/images/capture-page.es.svg)
 
-* **Procesamiento por lotes:** Sube múltiples archivos simultáneamente.
-* **Soporte ZIP con estructura:** Sube un `.zip` con carpetas o subcarpetas; los `.drawio/.xml` se convierten a `.png` y el ZIP final mantiene la misma estructura.
-* **Fondo personalizable:** Elige entre fondo Blanco, Oscuro o Transparente antes de exportar.
-* **Control de originales:** Por defecto se eliminan los `.drawio/.xml` del ZIP final y se reemplazan por PNG. Puedes desmarcar la opción para conservarlos junto al PNG.
-* **Renderizado de alta calidad:** Exportación con escala $2x$ para mayor nitidez.
-* **Salida en ZIP:** Empaqueta automáticamente todas tus imágenes convertidas en un solo archivo comprimido.
-* **Logs en tiempo real:** Consola integrada para monitorear el estado de cada conversión.
-* **Sin servidor (Serverless):** La lógica de la aplicación corre enteramente en el cliente (tu navegador).
+## La idea en un minuto
 
-## 🛠️ Tecnologías utilizadas
+Tienes una carpeta con diagramas hechos en draw.io y necesitas pegarlos en un informe. Abrir cada uno y exportarlo a mano toma mucho tiempo.
 
-* **HTML5 / CSS3:** Interfaz moderna con tema oscuro y variables CSS.
-* **Vanilla JavaScript:** Lógica ligera sin dependencias pesadas de framework.
-* **JSZip:** Para la generación de archivos comprimidos en el lado del cliente.
-* **Draw.io Embed API:** Uso de un `iframe` oculto conectado a `embed.diagrams.net` para el renderizado profesional.
+Con esta página lo haces de una sola vez:
 
-## 🚀 Cómo usarlo
+1. **📂 Carga.** Arrastra tus archivos, o un ZIP con carpetas.
+2. **🎨 Elige.** Selecciona fondo blanco, oscuro o transparente.
+3. **▶️ Convierte.** Pulsa **Convertir a PNG** y mira el avance en pantalla.
+4. **⬇️ Descarga.** Recibes un ZIP que conserva tus carpetas.
 
-1.  **Carga:** Arrastra tus archivos `.drawio`, `.xml` o `.zip` al área designada o haz clic para buscarlos.
-2.  **Configura:** Selecciona el color de fondo deseado en el selector.
-3.  **Define los originales:** Mantén marcada la opción **"Eliminar archivos .drawio/.xml originales en el ZIP final"** si quieres que los diagramas originales sean reemplazados por PNG. Desmárcala si quieres conservarlos.
-4.  **Convierte:** Haz clic en **"Convertir a PNG"**. Verás el progreso en la caja de salida (*output*).
-5.  **Descarga:** Una vez finalizado, el botón **"Descargar ZIP"** se activará para que guardes el resultado.
+## Palabras que vas a encontrar
 
-## 🔒 Privacidad y Seguridad
+| Palabra | Qué significa |
+| --- | --- |
+| draw.io | Un programa gratuito para dibujar diagramas, también llamado diagrams.net. |
+| .drawio | El archivo donde ese programa guarda un diagrama. |
+| PNG | Una imagen que abre casi cualquier programa. |
+| ZIP | Un archivo que junta varios archivos en uno solo. |
 
-La privacidad es una prioridad en este proyecto:
-* **Sin base de datos:** No almacenamos tus archivos; todo ocurre en la memoria temporal de tu navegador.
-* **Sin trackers:** No incluye Google Analytics, cookies ni píxeles de seguimiento.
-* **Transparencia de datos:** Para poder renderizar el PNG, el XML de cada diagrama se envía de forma temporal al servidor oficial de JGraph Ltd (`embed.diagrams.net`). Los archivos ZIP se leen y reconstruyen en el navegador; su estructura, nombres de archivo y archivos no diagramas no se envían al servidor de renderizado.
+## Inicio rápido
 
-## 🧠 Detalles Técnicos
+Para usarla basta con [abrir la página](https://svn11x.github.io/drawio_to_png/) con conexión a internet. No instalas nada.
 
-El flujo de conversión sigue esta arquitectura:
-1.  El navegador lee el archivo local mediante `FileReader`.
-2.  Si el archivo es `.zip`, se descomprime en memoria con `JSZip` y se recorren sus entradas internas, incluyendo carpetas y subcarpetas.
-3.  Los archivos `.drawio/.xml` se envían al motor oficial de draw.io mediante un `iframe` y `postMessage` con la acción `load`.
-4.  Se solicita una acción `export` con formato `png`, escala `2x` y el fondo seleccionado.
-5.  El `iframe` devuelve el `dataURL` de la imagen.
-6.  El script reconstruye un ZIP de salida manteniendo las rutas originales: los archivos no diagramas se copian tal cual y los `.drawio/.xml` se reemplazan por `.png`, salvo que el usuario decida conservar los originales.
+Si prefieres tener tu propia copia, necesitas [Git](https://git-scm.com/downloads), el programa que descarga el proyecto. Escribe esto en una terminal, la ventana donde se dan órdenes con texto:
 
-## 📄 Licencia
+```bash
+git clone https://github.com/SVN11X/drawio_to_png
+cd drawio_to_png
+```
 
-Este proyecto es de código abierto. Siéntete libre de clonarlo, modificarlo y adaptarlo a tus necesidades.
+Después abre el archivo `index.html` en tu navegador. También necesita internet. Para probar, usa un diagrama de la carpeta [examples_web](examples_web).
 
----
+Por defecto, el ZIP final trae los PNG en lugar de los diagramas originales. Tus archivos no se tocan. Si quieres los dos en el ZIP, desmarca la opción antes de convertir.
 
-### Notas de instalación
-No requiere instalación. Simplemente abre el archivo `index.html` en cualquier navegador moderno.
+## Un paso más: qué pasa por dentro
 
-> [!TIP]
-> Si trabajas con diagramas altamente confidenciales y tu política de empresa prohíbe conexiones externas, se recomienda utilizar la aplicación **draw.io Desktop**, que permite exportaciones 100% offline.
+![Eliges los archivos, el servicio embed.diagrams.net dibuja cada diagrama y tú descargas un ZIP.](docs/images/how-it-works.es.svg)
+
+Tu navegador lee los archivos y abre el ZIP. Luego envía el contenido de cada diagrama a `embed.diagrams.net`, el servicio oficial de draw.io, que lo dibuja y devuelve la imagen. El ZIP final se arma en tu navegador.
+
+Por eso **no la uses con diagramas confidenciales**. Para ellos, usa el programa draw.io de escritorio, que exporta sin conexión.
+
+## Para profundizar
+
+| Si quieres | Lee |
+| --- | --- |
+| Ver todas las funciones, la privacidad y los detalles técnicos | [Referencia](docs/reference.md) |
+| Ver cómo está ordenada la carpeta de ejemplos | [Guía de ejemplos](examples_web/00_LEEME_ESTRUCTURA.md) |
+| Leer el código | [index.html](index.html) |
+
+## Contribuir
+
+Puedes abrir un issue, que es un aviso o una pregunta en GitHub, o proponer un cambio.
+
+## Licencia
+
+Todavía no se ha elegido una licencia. Mientras tanto, los derechos son del autor.

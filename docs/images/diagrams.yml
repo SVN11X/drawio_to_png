@@ -1,0 +1,23 @@
+# The content of each image. The style and the icons live in SVN11X/standards. Never edit an SVG by hand.
+# From a clone of standards: python scripts/diagrams.py build --folder ../drawio_to_png/docs/images
+
+diagrams:
+  capture-page:
+    format: capture
+    file: page
+    date: 2026-12-30
+    title: {es: "¿Qué ves al abrir la página?", en: "What do you see on the page?"}
+    alt:
+      es: "La página con el área para arrastrar archivos, el color de fondo y la opción sobre los originales."
+      en: "The page with the area to drop files, the background color and the option about the originals."
+
+  how-it-works:
+    format: steps
+    title: {es: "¿Cómo sale cada imagen?", en: "How is each image made?"}
+    alt:
+      es: "Eliges los archivos, el servicio embed.diagrams.net dibuja cada diagrama y tú descargas un ZIP."
+      en: "You pick the files, the embed.diagrams.net service draws each diagram and you download a ZIP."
+    cards:
+      - {role: person, icon: document, es: ["Eliges", "diagramas o un ZIP"], en: ["You pick", "diagrams or a ZIP"]}
+      - {role: work, icon: web, es: ["Se dibujan", "en diagrams.net"], en: ["Drawn", "on diagrams.net"]}
+      - {role: ok, icon: download, es: ["Descargas", "un ZIP con PNG"], en: ["You download", "a ZIP of PNGs"]}
